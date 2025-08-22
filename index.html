@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>WEBspai v2 — Transformer + Word/Char tokenization + Filters + Monitor</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root{--bg:#030305;--fg:#dfffe0;--muted:#7fffb833;--accent:#ffbf00}
+  html,body{height:100%;margin:0;font-family:monospace;background:var(--bg);color:var(--fg)}
+  .wrap{max-width:1200px;margin:12px auto;padding:12px}
+  header{display:flex;align-items:center;gap:12px;border-bottom:1px solid #071207;padding-bottom:8px;margin-bottom:12px}
+  header h1{margin:0;font-size:18px;color:var(--accent)}
+  .grid{display:grid;grid-template-columns:1fr 420px;gap:12px}
+  .card{background:#061006;padding:12px;border-radius:8px;border:1px solid #083}
+  textarea,input,select,button{font-family:monospace;background:transparent;color:var(--fg);border:1px solid #083;padding:8px;border-radius:6px}
+  textarea{width:100%;height:200px;resize:vertical}
+  .controls{display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;gap:8px;align-items:center}
+  label{font-size:13px;color:var(--muted);min-width:110px}
+  .tiny{font-size:12px;padding:6px}
+  .status{font-size:13px;color:var(--muted)}
+  #log{height:260px;overflow:auto;background:#020402;padding:8px;border-radius:6px;border:1px solid #022;white-space:pre-wrap}
+  .btn{cursor:pointer}
+  .accent{background:linear-gradient(90deg,#2a2a00,#3f2a00);border-color:var(--accent);color:var(--bg)}
+  .danger{border-color:#a20000}
+  footer{margin-top:12px;color:var(--muted);font-size:12px}
+  .small{font-size:12px;color:var(--muted)}
+  .inline{display:inline-block}
+  .muted-input{background:#081108}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>WEBspai v2 — Transformer + Word/Char + Filters + Monitor</h1>
+    <div class="small">Word-level tokenization, smarter seeding, learning filters, and room monitor auto-respond.</div>
+  </header>
+
+  <div class="grid">
+    <!-- Left -->
+    <div class="card">
+      <h3>Corpus & Training</h3>
+      <label>Corpus (paste / edit)</label>
+      <textarea id="corpusInput" placeholder="Paste text here..."></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="addToCorpus" class="btn tiny">Add to Corpus</button>
+        <button id="clearCorpus" class="btn tiny danger">Clear Corpus & Model</button>
+        <span class="small" id="corpusCount">Corpus chars: 0</span>
+      </div>
+
+      <hr style="margin:10px 0;border-color:#022">
+
+      <div class="row">
+        <label>Tokenization</label>
+        <select id="tokenMode">
+          <option value="char">Character-level</option>
+          <option value="word">Word-level (better coherence)</option>
+        </select>
+        <label>Word vocab cap</label>
+        <input id="wordVocabCap" type="number" value="8000" min="500" style="width:110px" />
+      </div>
+
+      <div class="row" style="margin-top:8px">
+        <div style="flex:1">
+          <label>Model size</label>
+          <select id="modelSize">
+            <option value="small">Small (fast)</option>
+            <option value="medium">Medium</option>
+            <option value="large">Large (slower)</option>
+          </select>
+        </div>
+        <div style="width:160px">
+          <label>Seq length</label>
+          <input id="seqLen" type="number" min="4" max="128" value="32" />
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:8px">
+        <div style="flex:1">
+          <label>Batch size</label>
+          <input id="batchSize" type="number" min="4" max="256" value="16" />
+        </div>
+        <div style="width:160px">
+          <label>Epochs</label>
+          <input id="epochs" type="number" min="1" max="40" value="3" />
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:10px;gap:8px">
+        <button id="buildModel" class="btn accent">Build / Rebuild Model</button>
+        <button id="trainModel" class="btn">Train</button>
+        <button id="saveModel" class="btn">Save</button>
+        <button id="loadModel" class="btn">Load</button>
+      </div>
+
+      <h3 style="margin-top:12px">Generate</h3>
+      <div class="row">
+        <label>Seeding</label>
+        <select id="seedMode">
+          <option value="manual">Manual seed</option>
+          <option value="recent">Most recent room message</option>
+          <option value="random">Random recent corpus snippet</option>
+        </select>
+        <input id="seedText" placeholder="seed text (manual)" style="flex:1" />
+      </div>
+
+      <div class="row" style="margin-top:8px">
+        <label>Temp</label>
+        <input id="temperature" type="number" step="0.1" min="0.2" max="2" value="0.9" style="width:100px" />
+        <label>Length</label>
+        <input id="genLength" type="number" min="5" max="800" value="120" style="width:120px" />
+      </div>
+
+      <div class="row" style="margin-top:8px">
+        <button id="generateBtn" class="btn accent">Generate Text</button>
+        <button id="publishGen" class="btn">Publish</button>
+      </div>
+
+      <h3 style="margin-top:12px">Self-talk</h3>
+      <div class="row">
+        <label>Self-talk</label>
+        <button id="toggleSelfTalk" class="btn tiny">Start</button>
+        <label>Interval (s)</label>
+        <input id="selfInterval" type="number" min="5" max="600" value="20" style="width:90px" />
+      </div>
+
+      <h3 style="margin-top:12px">Model / Corpus log</h3>
+      <div id="log"></div>
+    </div>
+
+    <!-- Right -->
+    <div class="card">
+      <h3>WEBspai Controls</h3>
+      <div class="controls">
+        <div class="row"><label>Corpus</label><div id="corpusSizeDisplay" class="status">0 chars</div></div>
+        <div class="row"><label>Vocab size</label><div id="vocabSize" class="status">0</div></div>
+        <div class="row"><label>Model status</label><div id="modelStatus" class="status">not built</div></div>
+        <div class="row"><label>Backend</label><div id="tfBackend" class="status">unknown</div></div>
+
+        <hr>
+
+        <h4>Scaledrone (main)</h4>
+        <div class="row"><label>ROOM ID</label><input id="droneRoomId" placeholder="tFq..." /></div>
+        <div class="row"><label>ROOM NAME</label><input id="droneRoomName" placeholder="observable-default" /></div>
+        <div class="row">
+          <button id="connectDrone" class="btn tiny">Connect</button>
+          <button id="disconnectDrone" class="btn tiny">Disconnect</button>
+          <div id="droneStatus" class="status">disconnected</div>
+        </div>
+
+        <hr>
+
+        <h4>Monitor another room</h4>
+        <div class="row"><label>MONITOR ROOM ID</label><input id="monitorRoomId" placeholder="tFq..." /></div>
+        <div class="row"><label>MONITOR ROOM NAME</label><input id="monitorRoomName" placeholder="observable-default" /></div>
+        <div class="row">
+          <button id="connectMonitor" class="btn tiny">Connect Monitor</button>
+          <button id="disconnectMonitor" class="btn tiny">Disconnect Monitor</button>
+          <div id="monitorStatus" class="status">disconnected</div>
+        </div>
+        <div class="row" style="align-items:flex-start">
+          <label>Learn-only-from</label>
+          <input id="allowedUsers" placeholder="comma-separated usernames (leave empty = all)" class="muted-input" style="flex:1" />
+        </div>
+        <div class="row">
+          <label>Auto-respond to .webspai</label>
+          <input id="autoRespondWebspai" type="checkbox" />
+          <label style="margin-left:6px">Cooldown (s)</label>
+          <input id="autoRespondCooldown" type="number" value="8" min="1" style="width:90px" />
+        </div>
+
+        <hr>
+
+        <div class="row"><label>Model save key</label><input id="localModelKey" value="webspai-transformer-v2" /></div>
+        <div class="row"><button id="exportWeights" class="btn tiny">Export weights (download)</button></div>
+      </div>
+
+      <footer>
+        <div class="small">Notes: Word-level tokenization works better for coherence but increases vocab size. Use vocab cap to limit.</div>
+      </footer>
+    </div>
+  </div>
+</div>
+
+<!-- libs -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+<script src="https://cdn.scaledrone.com/scaledrone.min.js"></script>
+
+<script>
+(async ()=>{
+
+/* ---------- UI helpers ---------- */
+function log(msg){ const el=document.getElementById('log'); el.innerText = (new Date()).toLocaleTimeString() + " — " + msg + "\\n" + el.innerText; }
+function setText(id, t){ const e=document.getElementById(id); if(e) e.textContent = t; }
+function bytes(n){ if(n<1024) return n+" B"; if(n<1024*1024) return (n/1024).toFixed(1)+" KB"; return (n/(1024*1024)).toFixed(2)+" MB"; }
+
+/* ---------- Elements ---------- */
+const corpusInput = document.getElementById('corpusInput');
+const addToCorpusBtn = document.getElementById('addToCorpus');
+const clearCorpusBtn = document.getElementById('clearCorpus');
+
+const tokenModeEl = document.getElementById('tokenMode');
+const wordVocabCapEl = document.getElementById('wordVocabCap');
+const modelSizeEl = document.getElementById('modelSize');
+const seqLenEl = document.getElementById('seqLen');
+const batchSizeEl = document.getElementById('batchSize');
+const epochsEl = document.getElementById('epochs');
+const buildBtn = document.getElementById('buildModel');
+const trainBtn = document.getElementById('trainModel');
+const saveBtn = document.getElementById('saveModel');
+const loadBtn = document.getElementById('loadModel');
+
+const seedModeEl = document.getElementById('seedMode');
+const seedTextEl = document.getElementById('seedText');
+const tempEl = document.getElementById('temperature');
+const genLenEl = document.getElementById('genLength');
+const genBtn = document.getElementById('generateBtn');
+const publishGenBtn = document.getElementById('publishGen');
+
+const corpusSizeDisplay = document.getElementById('corpusSizeDisplay');
+const vocabSizeEl = document.getElementById('vocabSize');
+const modelStatusEl = document.getElementById('modelStatus');
+const tfBackendEl = document.getElementById('tfBackend');
+
+const droneRoomIdEl = document.getElementById('droneRoomId');
+const droneRoomNameEl = document.getElementById('droneRoomName');
+const connectDroneBtn = document.getElementById('connectDrone');
+const disconnectDroneBtn = document.getElementById('disconnectDrone');
+const droneStatusEl = document.getElementById('droneStatus');
+
+const monitorRoomIdEl = document.getElementById('monitorRoomId');
+const monitorRoomNameEl = document.getElementById('monitorRoomName');
+const connectMonitorBtn = document.getElementById('connectMonitor');
+const disconnectMonitorBtn = document.getElementById('disconnectMonitor');
+const monitorStatusEl = document.getElementById('monitorStatus');
+
+const allowedUsersEl = document.getElementById('allowedUsers');
+const autoRespondCheck = document.getElementById('autoRespondWebspai');
+const autoRespondCooldownEl = document.getElementById('autoRespondCooldown');
+
+const localModelKeyEl = document.getElementById('localModelKey');
+const exportWeightsBtn = document.getElementById('exportWeights');
+
+const toggleSelfBtn = document.getElementById('toggleSelfTalk');
+const selfIntervalEl = document.getElementById('selfInterval');
+
+const clearLog = ()=> { document.getElementById('log').innerText=''; };
+
+/* ---------- Corpus storage & tokenizers ---------- */
+let corpus = localStorage.getItem('webspai_v2_corpus') || "";
+function updateCorpusUI(){
+  setText('corpusCount', 'Corpus chars: ' + corpus.length);
+  setText('corpusSizeDisplay', corpus.length ? bytes(new Blob([corpus]).size) : '0 chars');
+  buildTokenVocab();
+}
+function saveCorpus(){ localStorage.setItem('webspai_v2_corpus', corpus); updateCorpusUI(); }
+
+addToCorpusBtn.onclick = ()=>{ const t=corpusInput.value.trim(); if(!t) return; corpus += (corpus? "\\n":"") + t; corpusInput.value=''; saveCorpus(); log('Added to corpus (manual).'); trainOnNewDataQuick(); };
+clearCorpusBtn.onclick = ()=>{ if(confirm('Clear corpus and local model?')){ corpus=''; saveCorpus(); // remove saved model if any
+  try{ localStorage.removeItem('tensorflowjs_models/' + (localModelKeyEl.value||'webspai-transformer-v2')); }catch(e){} model=null; setText('modelStatus','not built'); log('Corpus cleared and model key removed.'); } };
+
+/* Tokenization structures:
+   - char mode: tokens are characters
+   - word mode: tokens are whitespace-split words (we keep punctuation)
+   For word mode we cap vocab by frequency (wordVocabCapEl). */
+
+let tokenMode = tokenModeEl.value; // 'char' or 'word'
+let tokenToIdx = {}, idxToToken = [], vocabSize = 0;
+tokenModeEl.addEventListener('change', ()=>{ tokenMode = tokenModeEl.value; buildTokenVocab(); });
+
+// build token vocab
+function buildTokenVocab(){
+  const mode = tokenMode;
+  if(mode === 'char'){
+    const set = new Set(corpus.split(''));
+    idxToToken = Array.from(set);
+    if(idxToToken.indexOf(' ') === -1) idxToToken.push(' ');
+    idxToToken.sort();
+    tokenToIdx = {}; idxToToken.forEach((t,i)=> tokenToIdx[t]=i);
+    vocabSize = idxToToken.length;
+    setText('vocabSize', vocabSize);
+  } else {
+    // word-level: compute frequency map and cap
+    const words = corpus.split(/\s+/).filter(Boolean);
+    const freq = {};
+    words.forEach(w => freq[w] = (freq[w]||0) + 1);
+    // sort by frequency desc, then lexicographically
+    const sorted = Object.keys(freq).sort((a,b)=> freq[b]-freq[a] || a.localeCompare(b));
+    const cap = Math.max(500, Number(wordVocabCapEl.value)||2000);
+    const selected = sorted.slice(0, cap);
+    idxToToken = selected.slice();
+    // add an UNK token at index 0 for out-of-vocab tokens
+    idxToToken.unshift('<UNK>');
+    tokenToIdx = {}; idxToToken.forEach((t,i)=> tokenToIdx[t]=i);
+    vocabSize = idxToToken.length;
+    setText('vocabSize', vocabSize + ' (cap ' + cap + ')');
+  }
+}
+
+/* helper to tokenize a sequence (returns array of token indices) */
+function tokenizeSequence(str, seqLen){
+  buildTokenVocab();
+  if(tokenMode === 'char'){
+    // convert to chars, pad or trim to seqLen
+    const arr = str.split('').slice(-seqLen);
+    const out = new Array(seqLen).fill(0);
+    const padLeft = seqLen - arr.length;
+    for(let i=0;i<arr.length;i++){
+      const ch = arr[i];
+      const idx = tokenToIdx[ch];
+      out[padLeft + i] = (typeof idx === 'number' ? idx : 0);
+    }
+    return out;
+  } else {
+    const tokens = str.split(/\s+/).filter(Boolean).slice(-seqLen);
+    const out = new Array(seqLen).fill(0);
+    const padLeft = seqLen - tokens.length;
+    for(let i=0;i<tokens.length;i++){
+      const t = tokens[i];
+      const idx = tokenToIdx[t];
+      out[padLeft + i] = (typeof idx === 'number' ? idx : 0); // unknown => 0 (<UNK>)
+    }
+    return out;
+  }
+}
+
+/* detokenize tokens back to string */
+function detokenizeIndices(indices){
+  if(tokenMode === 'char'){
+    return indices.map(i => idxToToken[i] || '').join('');
+  } else {
+    // words
+    return indices.map(i => idxToToken[i] === '<UNK>' ? '' : (idxToToken[i] || '')).filter(Boolean).join(' ');
+  }
+}
+
+/* ---------- Transformer model (word or char) ---------- */
+/* We'll use the compact transformer from previous version, but adapt input shape and dataset creation to token indices. */
+
+let model = null;
+let modelConfig = null;
+let lastPosEnc = null;
+
+function buildTransformerModel(cfg){
+  // cfg: {vocabSize, seqLen, dModel, numLayers, ffDim}
+  tf.engine().startScope();
+  const {vocabSize, seqLen, dModel, numLayers, ffDim} = cfg;
+  const input = tf.input({shape: [seqLen], dtype: 'int32'}); // tokens
+  const embed = tf.layers.embedding({inputDim: vocabSize, outputDim: dModel, inputLength: seqLen});
+  const xEmb = embed.apply(input); // [batch, seqLen, dModel]
+  // simple learnable positional embedding via another embedding layer for positions
+  const posIdx = tf.range(0, seqLen, 1, 'int32').expandDims(0); // [1,seqLen]
+  // expand pos indices for batch will be handled by broadcasting a lambda
+  const posEmbedLayer = tf.layers.embedding({inputDim: seqLen, outputDim: dModel});
+  const posEmb = posEmbedLayer.apply(posIdx).reshape([1, seqLen, dModel]);
+  // add embeddings + pos
+  const x = tf.layers.add().apply([xEmb, posEmb]);
+  let y = x;
+  for(let l=0;l<numLayers;l++){
+    const q = tf.layers.dense({units: dModel, useBias:false}).apply(y);
+    const k = tf.layers.dense({units: dModel, useBias:false}).apply(y);
+    const v = tf.layers.dense({units: dModel, useBias:false}).apply(y);
+    const attention = tf.layers.lambda({
+      function: (inputs) => {
+        return tf.tidy(()=>{
+          const [qT,kT,vT] = inputs;
+          const kTrans = kT.transpose([0,2,1]);
+          let scores = tf.matMul(qT, kTrans);
+          const scale = Math.sqrt(dModel);
+          scores = scores.div(tf.scalar(scale));
+          const weights = tf.softmax(scores, -1);
+          const out = tf.matMul(weights, vT);
+          return out;
+        });
+      }
+    }).apply([q,k,v]);
+    const attn = tf.layers.add().apply([y, attention]);
+    const ff1 = tf.layers.dense({units: ffDim, activation: 'relu'}).apply(attn);
+    const ff2 = tf.layers.dense({units: dModel, activation: 'linear'}).apply(ff1);
+    y = tf.layers.add().apply([attn, ff2]);
+  }
+  const last = tf.layers.lambda({function: (x) => tf.slice(x, [0, x.shape[1]-1, 0], [-1, 1, -1]).reshape([-1, dModel])}).apply(y);
+  const logits = tf.layers.dense({units: vocabSize, activation: 'softmax'}).apply(last);
+  const m = tf.model({inputs: input, outputs: logits});
+  m.compile({optimizer: tf.train.adam(0.001), loss: 'categoricalCrossentropy'});
+  tf.engine().endScope();
+  return m;
+}
+
+/* ---------- Dataset creation (using token indices) ---------- */
+function makeDatasetSeq(seqLen, maxSamples = 5000){
+  if(!corpus) return null;
+  // Tokenize whole corpus into token indices sequence (sliding window)
+  const tokens = [];
+  if(tokenMode === 'char'){
+    const chars = corpus.split('');
+    for(let i=0;i<chars.length;i++){
+      tokens.push(typeof tokenToIdx[chars[i]] === 'number' ? tokenToIdx[chars[i]] : 0);
+    }
+  } else {
+    const words = corpus.split(/\s+/).filter(Boolean);
+    for(let i=0;i<words.length;i++){
+      tokens.push(typeof tokenToIdx[words[i]] === 'number' ? tokenToIdx[words[i]] : 0);
+    }
+  }
+  if(tokens.length < seqLen+1) return null;
+  const xs = [], ys = [];
+  for(let i=0;i + seqLen < tokens.length && xs.length < maxSamples; i++){
+    const seq = tokens.slice(i, i+seqLen);
+    const next = tokens[i+seqLen];
+    xs.push(seq);
+    const onehot = new Array(vocabSize).fill(0);
+    onehot[next] = 1;
+    ys.push(onehot);
+  }
+  if(xs.length === 0) return null;
+  const xT = tf.tensor2d(xs, [xs.length, seqLen], 'int32');
+  const yT = tf.tensor2d(ys, [ys.length, vocabSize], 'float32');
+  return {xT,yT,size: xs.length};
+}
+
+/* ---------- Build / Train / Save / Load ---------- */
+
+buildBtn.onclick = async ()=>{
+  if(!corpus || corpus.length < 20){ alert('Add corpus text first'); return; }
+  buildTokenVocab();
+  const size = modelSizeEl.value;
+  const seqLen = Number(seqLenEl.value);
+  let dModel=128, numLayers=1, ffDim=256;
+  if(size==='small'){ dModel=128; numLayers=1; ffDim=256; }
+  else if(size==='medium'){ dModel=192; numLayers=2; ffDim=512; }
+  else { dModel=256; numLayers=3; ffDim=768; }
+  setText('modelStatus','building...');
+  log('Building model: dModel=' + dModel + ' layers=' + numLayers + ' seqLen=' + seqLen + ' vocab=' + vocabSize);
+  try{
+    model = buildTransformerModel({vocabSize, seqLen, dModel, numLayers, ffDim});
+    modelConfig = {vocabSize, seqLen, dModel, numLayers, ffDim};
+    setText('modelStatus','built');
+    log('Model built.');
+    await tf.ready();
+    setText('tfBackend', tf.getBackend());
+  }catch(e){ console.error(e); alert('Build failed: ' + e.message); setText('modelStatus','error'); }
+};
+
+trainBtn.onclick = async ()=>{
+  if(!model){ alert('Build model first'); return; }
+  const seqLen = Number(seqLenEl.value);
+  const batchSize = Number(batchSizeEl.value);
+  const epochs = Number(epochsEl.value);
+  log('Preparing dataset...');
+  const ds = makeDatasetSeq(seqLen);
+  if(!ds){ alert('Not enough data for chosen seqLen'); return; }
+  const {xT,yT,size} = ds;
+  log('Training samples: ' + size);
+  setText('modelStatus','training...');
+  await model.fit(xT, yT, {epochs, batchSize, callbacks:{
+    onEpochEnd: async (epoch, logs) => { log('Epoch ' + (epoch+1) + ' loss=' + logs.loss.toFixed(4)); await tf.nextFrame(); }
+  }});
+  xT.dispose(); yT.dispose();
+  setText('modelStatus','trained');
+  log('Training finished.');
+};
+
+// incremental quick training when new data arrives
+async function trainOnNewDataQuick(){
+  if(!model) return;
+  const seqLen = Number(seqLenEl.value);
+  const batchSize = Math.max(4, Math.min(64, Number(batchSizeEl.value) || 16));
+  const ds = makeDatasetSeq(seqLen, 800);
+  if(!ds) return;
+  const {xT,yT,size} = ds;
+  log('Incremental training samples: ' + size);
+  try{ await model.fit(xT, yT, {epochs:1, batchSize}); }catch(e){ console.warn('Incremental training error', e); }
+  xT.dispose(); yT.dispose();
+  log('Incremental train done.');
+}
+
+// save/load
+saveBtn.onclick = async ()=>{
+  if(!model) return alert('No model to save');
+  try{ await model.save('localstorage://' + (localModelKeyEl.value || 'webspai-transformer-v2')); log('Model saved to localStorage.'); }catch(e){ log('Save failed: '+e.message); }
+};
+loadBtn.onclick = async ()=>{
+  try{ model = await tf.loadLayersModel('localstorage://' + (localModelKeyEl.value || 'webspai-transformer-v2')); buildTokenVocab(); setText('modelStatus','loaded'); log('Model loaded.'); }catch(e){ log('Load failed: ' + e.message); alert('Load failed: ' + e.message); }
+};
+
+/* ---------- Generation ---------- */
+
+function sampleIndex(probs, temperature=1.0){
+  // temperature sampling
+  if(temperature <= 0) return probs.indexOf(Math.max(...probs));
+  const adjusted = probs.map(p => Math.pow(p, 1/Math.max(temperature,1e-6)));
+  const s = adjusted.reduce((a,b)=>a+b,0);
+  let r = Math.random() * s;
+  for(let i=0;i<adjusted.length;i++){ r -= adjusted[i]; if(r <= 0) return i; }
+  return adjusted.length-1;
+}
+
+async function generateText(seed, genLen, temperature){
+  if(!model) throw new Error('No model');
+  buildTokenVocab();
+  const seqLen = Number(seqLenEl.value);
+  let generated = seed || '';
+  // ensure seed is token compatible
+  // if tokenMode=char, pad or trim characters; if word, keep words
+  for(let step=0; step<genLen; step++){
+    const context = generated.slice(-seqLen);
+    const inputIndices = tokenizeSequence(context, seqLen);
+    const inputT = tf.tensor2d([inputIndices], [1, seqLen], 'int32');
+    const pred = model.predict(inputT);
+    const probs = Array.from(await pred.data());
+    inputT.dispose(); pred.dispose();
+    const idx = sampleIndex(probs, Number(temperature)||1.0);
+    const token = idxToToken[idx] || (tokenMode === 'char' ? ' ' : '');
+    if(tokenMode === 'char') generated += token;
+    else {
+      // word-level: append with space
+      if(generated && !generated.endsWith(' ')) generated += ' ';
+      generated += token;
+    }
+  }
+  // post-process detokenization: small fixes
+  if(tokenMode === 'word'){
+    // collapse multiple spaces, basic punctuation spacing
+    generated = generated.replace(/\s+/g,' ').replace(/\s+([.,!?;:])/g,'$1').trim();
+  }
+  return generated;
+}
+
+genBtn.onclick = async ()=>{
+  if(!model){ alert('Build or load model first'); return; }
+  let seed = '';
+  const seedMode = seedModeEl.value;
+  if(seedMode === 'manual'){ seed = seedTextEl.value || ''; }
+  else if(seedMode === 'recent'){ seed = lastReceivedMessage || corpus.slice(-Math.min(200, corpus.length)) || ''; }
+  else { // random snippet
+    const len = Math.min(200, corpus.length);
+    if(len === 0) seed = '';
+    else {
+      const start = Math.max(0, Math.floor(Math.random()*(corpus.length - len)));
+      seed = corpus.slice(start, start+len);
+    }
+  }
+  const len = Number(genLenEl.value);
+  const temp = Number(tempEl.value) || 1.0;
+  setText('modelStatus','generating...');
+  try{
+    const out = await generateText(seed, len, temp);
+    corpusInput.value = out;
+    log('Generated preview: ' + out.slice(0,300).replace(/\\n/g,'␤') + (out.length>300?'...':''));
+    setText('modelStatus','idle');
+  }catch(e){ console.error(e); setText('modelStatus','error'); log('Generate error: ' + e.message); }
+};
+
+publishGenBtn.onclick = ()=>{
+  if(!droneMain || !mainRoom) return alert('Not connected to main Scaledrone');
+  const text = corpusInput.value.trim();
+  if(!text) return alert('No text to publish');
+  try{ droneMain.publish({room: droneRoomNameEl.value || 'observable-default', message: {type:'text', content: text}}); log('Published generated text to main room'); }catch(e){ log('Publish failed: ' + e.message); }
+};
+
+/* ---------- Scaledrone main & monitor + filters ---------- */
+
+let droneMain = null, mainRoom = null;
+let droneMonitor = null, monitorRoom = null;
+let lastReceivedMessage = ''; // for seeding
+let allowedUsers = []; // lowercased allowed list of usernames
+let autoRespondCooldown = 8000; // ms
+let lastAutoRespondAt = 0;
+
+connectDroneBtn.onclick = ()=>{
+  const RID = droneRoomIdEl.value.trim();
+  const RNAME = droneRoomNameEl.value.trim() || 'observable-default';
+  if(!RID) return alert('Paste main ROOM_ID');
+  try{
+    droneMain = new Scaledrone(RID, {data:{username:'webspai_main', color:'#FFBF00'}});
+    droneMain.on('open', err=>{
+      if(err){ log('Main Scaledrone error: ' + err); droneStatusEl.textContent='error'; return; }
+      mainRoom = droneMain.subscribe(RNAME);
+      log('Connected to main room: ' + RID + ' / ' + RNAME);
+      droneStatusEl.textContent = 'connected';
+      mainRoom.on('history', msgs=>{
+        msgs.forEach(m=>{
+          const msg = m?.data?.content;
+          const name = (m?.clientData?.username) || (m?.data?.username) || 'unknown';
+          if(!msg) return;
+          if(name && name.toLowerCase().startsWith('webspai')) return; // ignore our own published history
+          // apply learning filter
+          if(shouldLearnFrom(name)){ corpus += (corpus? "\\n":"") + msg; saveCorpus(); log('Learned from history: ' + name + ': ' + msg.slice(0,120)); }
+        });
+        trainOnNewDataQuick();
+      });
+      mainRoom.on('data', (data, member)=>{
+        if(!member) return;
+        const name = (member.clientData && member.clientData.username) || 'anon';
+        const msg = data.content;
+        if(typeof msg !== 'string') return;
+        // ignore our own published messages
+        if(name && name.toLowerCase().startsWith('webspai')) return;
+        log('Main received [' + name + ']: ' + msg.slice(0,150));
+        lastReceivedMessage = msg;
+        if(shouldLearnFrom(name)){
+          corpus += (corpus? "\\n":"") + msg;
+          saveCorpus();
+          trainOnNewDataQuick();
+        }
+      });
+      droneMain.on('error', e=>{ log('Main drone error: ' + e); droneStatusEl.textContent='error'; });
+    });
+  }catch(e){ log('Main Scaledrone init failed: ' + e.message); }
+};
+disconnectDroneBtn.onclick = ()=>{ if(droneMain){ try{ droneMain.close(); }catch(e){} droneMain=null; mainRoom=null; droneStatusEl.textContent='disconnected'; log('Main disconnected'); } };
+
+/* Monitor room: listens for messages, learns and optionally auto-responds to .webspai commands */
+connectMonitorBtn.onclick = ()=>{
+  const RID = monitorRoomIdEl.value.trim();
+  const RNAME = monitorRoomNameEl.value.trim() || 'observable-default';
+  if(!RID) return alert('Paste monitor ROOM_ID');
+  try{
+    droneMonitor = new Scaledrone(RID, {data:{username:'webspai_monitor', color:'#FFD27A'}});
+    droneMonitor.on('open', err=>{
+      if(err){ log('Monitor error: ' + err); monitorStatusEl.textContent='error'; return; }
+      monitorRoom = droneMonitor.subscribe(RNAME);
+      log('Connected to monitor room: ' + RID + ' / ' + RNAME);
+      monitorStatusEl.textContent='connected';
+      monitorRoom.on('history', msgs=>{
+        msgs.forEach(m=>{
+          const msg = m?.data?.content;
+          const name = (m?.clientData?.username) || (m?.data?.username) || 'unknown';
+          if(!msg) return;
+          if(name && name.toLowerCase().startsWith('webspai')) return;
+          if(shouldLearnFrom(name)){ corpus += (corpus? "\\n":"") + msg; saveCorpus(); log('Monitor learned history from ' + name); }
+        });
+        trainOnNewDataQuick();
+      });
+      monitorRoom.on('data', (data, member)=>{
+        if(!member) return;
+        const name = (member.clientData && member.clientData.username) || 'anon';
+        const msg = data.content;
+        if(typeof msg !== 'string') return;
+        if(name && name.toLowerCase().startsWith('webspai')) return;
+        log('Monitor received [' + name + ']: ' + msg.slice(0,180));
+        // learn if allowed
+        if(shouldLearnFrom(name)){
+          corpus += (corpus? "\\n":"") + msg;
+          saveCorpus();
+          trainOnNewDataQuick();
+        }
+        // handle .webspai command
+        if(autoRespondCheck.checked && msg.startsWith('.webspai')){
+          const now = Date.now();
+          if(now - lastAutoRespondAt < Number(autoRespondCooldownEl.value || 8) * 1000){
+            log('Auto-respond cooldown active; skipping.');
+            return;
+          }
+          lastAutoRespondAt = now;
+          const rest = msg.slice(7).trim();
+          (async ()=>{
+            try{
+              // generate reply seeded by rest or recent
+              const seed = rest || (corpus.slice(-120) || '');
+              const reply = await generateText(seed, Math.min(200, Number(genLenEl.value)), Number(tempEl.value) || 1.0);
+              // publish reply to monitor room
+              try{ droneMonitor.publish({room: monitorRoomNameEl.value || 'observable-default', message: {type:'text', content: reply}}); log('Auto-responded in monitor room.'); }catch(e){ log('Auto-respond publish failed: ' + e.message); }
+              // learn from own reply too
+              corpus += (corpus? "\\n":"") + reply; saveCorpus(); trainOnNewDataQuick();
+            }catch(e){ log('Auto-respond generation failed: ' + e.message); }
+          })();
+        }
+      });
+      droneMonitor.on('error', e=>{ log('Monitor drone error: ' + e); monitorStatusEl.textContent='error'; });
+    });
+  }catch(e){ log('Monitor init failed: ' + e.message); }
+};
+disconnectMonitorBtn.onclick = ()=>{ if(droneMonitor){ try{ droneMonitor.close(); }catch(e){} droneMonitor=null; monitorRoom=null; monitorStatusEl.textContent='disconnected'; log('Monitor disconnected'); } };
+
+function parseAllowedUsers(){
+  const raw = allowedUsersEl.value.trim();
+  if(!raw){ allowedUsers = []; return; }
+  allowedUsers = raw.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+}
+allowedUsersEl.addEventListener('change', parseAllowedUsers);
+
+function shouldLearnFrom(username){
+  parseAllowedUsers();
+  if(!username) return false;
+  username = username.toLowerCase();
+  if(allowedUsers.length === 0) return true;
+  return allowedUsers.includes(username);
+}
+
+/* ---------- Self-talk (publishes to main room if connected) ---------- */
+let selfTalkTimer = null;
+toggleSelfBtn.onclick = ()=>{ if(selfTalkTimer) stopSelfTalk(); else startSelfTalk(); };
+function startSelfTalk(){
+  if(!model) return alert('Build/load model first');
+  const interval = Math.max(5, Number(selfIntervalEl.value)||20);
+  toggleSelfBtn.textContent = 'Stop';
+  selfTalkTimer = setInterval(async ()=>{
+    try{
+      const seed = corpus.slice(-Math.min(200, corpus.length));
+      const gen = await generateText(seed, Math.min(200, Number(genLenEl.value)), Number(tempEl.value) || 1.0);
+      // publish to main room if connected
+      if(droneMain && mainRoom){
+        try{ droneMain.publish({room: droneRoomNameEl.value || 'observable-default', message:{type:'text', content: gen}}); log('Self-talk published to main room.'); }catch(e){ log('Self-talk publish failed: ' + e.message); }
+      }
+      corpus += (corpus? "\\n":"") + gen;
+      saveCorpus();
+      trainOnNewDataQuick();
+    }catch(e){ log('Self-talk error: ' + e.message); }
+  }, interval*1000);
+}
+function stopSelfTalk(){ if(!selfTalkTimer) return; clearInterval(selfTalkTimer); selfTalkTimer=null; toggleSelfBtn.textContent='Start'; log('Self-talk stopped'); }
+
+/* ---------- Exports ---------- */
+exportWeightsBtn.onclick = async ()=>{
+  if(!model) return alert('No model to export');
+  try{ await model.save('downloads://webspai-transformer-v2'); log('Exported model for download'); }catch(e){ log('Export failed: ' + e.message); }
+};
+
+/* ---------- Init ---------- */
+updateCorpusUI();
+setText('tfBackend', tf ? tf.getBackend() : 'tf not loaded');
+log('WEBspai v2 ready. Choose tokenization mode (char/word), build model, and connect to rooms.');
+
+})(); // end async
+</script>
+</body>
+</html>
